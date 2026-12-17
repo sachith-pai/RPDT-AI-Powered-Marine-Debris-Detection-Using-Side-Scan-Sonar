@@ -1,0 +1,8 @@
+numpy
+opencv-python-headless
+fastapi
+uvicorn[standard]
+python-multipart
+pyxtf
+# optional, only for the YOLO detector:
+# ultralytics
