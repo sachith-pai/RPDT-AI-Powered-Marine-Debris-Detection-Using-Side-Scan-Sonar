@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Marine Debris Detection using Side Scan Sonar</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Roboto, Arial, sans-serif; font-size: 14px; background: #f2f2f2; color: #000; }
+  header { background: #1565c0; color: #fff; padding: 14px 20px; font-size: 20px; font-weight: bold; }
+  .wrap { display: flex; height: calc(100vh - 52px); }
+  .left { width: 270px; background: #fff; border: 1px solid #bdbdbd; padding: 16px; overflow-y: auto; }
+  .center { flex: 1; padding: 16px; min-width: 0; display: flex; flex-direction: column; }
+  .right { width: 360px; background: #fff; border: 1px solid #bdbdbd; padding: 12px; overflow-y: auto; }
+  h3 { margin: 14px 0 8px; font-size: 14px; }
+  h2 { margin: 0 0 8px; font-size: 16px; }
+  label { display: block; margin: 6px 0 2px; font-size: 12px; color: #424242; }
+  input[type=number], input[type=text] { width: 100%; padding: 4px; }
+  button { padding: 6px 12px; border: 1px solid #757575; background: #e0e0e0; cursor: pointer; font-size: 13px; }
+  button.primary { background: #1565c0; color: #fff; border-color: #1565c0; }
+  button.run { background: #2e7d32; color: #fff; border-color: #2e7d32; }
+  button:disabled { background: #bdbdbd; color: #757575; border-color: #bdbdbd; cursor: not-allowed; }
+  #status { margin-top: 8px; font-size: 12px; color: #616161; }
+  #status.ok { color: #2e7d32; } #status.err { color: #c62828; }
+  #view { flex: 1; overflow: auto; background: #e0e0e0; border: 1px solid #9e9e9e; position: relative; }
+  #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #757575; font-size: 16px; }
+  table { border-collapse: collapse; width: 100%; font-size: 11px; margin-top: 6px; }
+  th, td { border: 1px solid #9e9e9e; padding: 4px; text-align: left; }
+  th { background: #e0e0e0; } tr.sel td { background: #fff59d; } tbody tr { cursor: pointer; }
+  .notes { font-size: 11px; color: #616161; margin-top: 10px; line-height: 1.4; }
+  .notes li { margin-bottom: 3px; }
+  .dl { margin-top: 10px; display: flex; gap: 8px; }
+  #readout { font-size: 12px; color: #424242; margin-top: 6px; min-height: 16px; }
+</style>
+</head>
+<body>
+<header>Marine Debris Detection using Side Scan Sonar</header>
+<div class="wrap">
+  <div class="left">
+    <h3 style="margin-top:0">1. Upload Sonar File</h3>
+    <input type="file" id="file" accept=".xtf,.png,.jpg,.jpeg,.bmp,.tif,.tiff">
+    <div style="margin-top:8px"><button id="demo">Use synthetic demo</button></div>
+    <details style="margin-top:10px"><summary style="font-size:12px;cursor:pointer">Image / metadata options</summary>
+      <label>Range per side (m)</label><input type="number" id="range_m" placeholder="50">
+      <label>Ping spacing (m)</label><input type="number" id="spacing_m" placeholder="0.2" step="0.01">
+      <label>Start latitude</label><input type="number" id="lat0" step="any" placeholder="e.g. 9.93">
+      <label>Start longitude</label><input type="number" id="lon0" step="any" placeholder="e.g. 76.26">
+      <label>Heading (deg)</label><input type="number" id="heading" value="0">
+      <div class="notes">Only used for plain images. XTF files take these from their headers.</div>
+    </details>
+    <h3>2. Settings</h3>
+    <label>Confidence threshold: <b id="thrv">50</b>%</label>
+    <input type="range" id="thr" min="0" max="100" value="50" style="width:100%">
+    <h3>3. Run</h3>
+    <button class="run" id="run">Run Detection</button>
+    <div id="status">Status: waiting for file</div>
+    <ul class="notes" id="notes"></ul>
+  </div>
+  <div class="center">
+    <h2>Detection Output <span id="srcname" style="font-weight:normal;color:#616161;font-size:12px"></span></h2>
+    <div id="view"><div id="empty">Upload a sonar log or use the synthetic demo</div><canvas id="cv" style="display:none"></canvas></div>
+    <div id="readout"></div>
+  </div>
+  <div class="right">
+    <h2>Detection Report</h2>
+    <table id="tbl"><thead><tr><th>ID</th><th>Class</th><th>Conf %</th><th>Lat</th><th>Lon</th><th>L×W m</th></tr></thead><tbody></tbody></table>
+    <div id="hidden" class="notes"></div>
+    <div class="dl"><button id="csv" disabled>Download CSV</button><button id="json" disabled>Download JSON</button></div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const COL = {"Shipwreck":"#ff1744","Pipe / cylinder":"#00b0ff","Ghost net":"#ff9100","Other debris":"#d500f9"};
+let state = {job:null, w:0, h:0, img:null, dets:[], sel:null, scale:1};
+let pendingFile = null, demo = false;
+
+$('file').onchange = e => { pendingFile = e.target.files[0] || null; demo = false; $('status').textContent = pendingFile ? 'Status: file loaded. Click Run Detection' : 'Status: waiting for file'; $('status').className=''; };
+$('demo').onclick = () => { demo = true; pendingFile = null; $('file').value=''; run(); };
+$('run').onclick = run;
+$('thr').oninput = () => { $('thrv').textContent = $('thr').value; render(); };
+$('csv').onclick = () => download('csv'); $('json').onclick = () => download('json');
+
+function download(fmt){ if(state.job) location = `/api/report/${state.job}.${fmt}?min_conf=${$('thr').value}`; }
+
+async function run(){
+  if(!demo && !pendingFile){ setStatus('Choose a file first (or use the demo).', 'err'); return; }
+  const fd = new FormData();
+  if(demo) fd.append('demo','true'); else fd.append('file', pendingFile);
+  for(const k of ['range_m','spacing_m','lat0','lon0','heading']){ const v=$(k).value; if(v!=='') fd.append(k,v); }
+  setStatus('Running… (can take a few seconds)', ''); $('run').disabled = true;
+  try{
+    const r = await fetch('/api/analyze',{method:'POST',body:fd});
+    const j = await r.json();
+    if(!r.ok) throw new Error(j.detail || r.statusText);
+    state.job=j.job; state.w=j.width; state.h=j.height; state.dets=j.detections; state.sel=null;
+    $('srcname').textContent = '· ' + j.meta.source + ' · detector: ' + j.meta.detector;
+    $('notes').innerHTML = j.meta.notes.map(n=>`<li>${n}</li>`).join('');
+    const im = new Image(); im.onload = () => { state.img=im; render(); setStatus(`Done: ${j.detections.length} candidates found`, 'ok'); }; im.src=j.image;
+  }catch(e){ setStatus('Error: '+e.message, 'err'); }
+  $('run').disabled = false;
+}
+function setStatus(t,c){ $('status').textContent='Status: '+t; $('status').className=c||''; }
+
+function visible(){ const t=+$('thr').value; return state.dets.filter(d=>d.confidence_pct>=t); }
+function render(){
+  if(!state.img) return;
+  $('empty').style.display='none'; const cv=$('cv'); cv.style.display='block';
+  const avail = $('view').clientWidth - 2; state.scale = Math.min(1, avail/state.w);
+  cv.width = Math.round(state.w*state.scale); cv.height = Math.round(state.h*state.scale);
+  const g = cv.getContext('2d'); g.drawImage(state.img,0,0,cv.width,cv.height);
+  g.font='12px Arial'; g.lineWidth=2;
+  const vis = visible();
+  vis.forEach(d=>{
+    const [x,y,w,h]=d.bbox_px.map(v=>v*state.scale); const c=COL[d.class]||'#ff1744';
+    g.strokeStyle=c; g.lineWidth = d.id===state.sel?4:2; g.strokeRect(x,y,w,h);
+    const t=`${d.id} ${d.class} ${d.confidence_pct}%`; const tw=g.measureText(t).width+6;
+    g.fillStyle=c; g.fillRect(x,Math.max(0,y-16),tw,16); g.fillStyle='#fff'; g.fillText(t,x+3,Math.max(12,y-4));
+  });
+  const tb=$('tbl').querySelector('tbody'); tb.innerHTML='';
+  vis.forEach(d=>{
+    const tr=document.createElement('tr'); if(d.id===state.sel) tr.className='sel';
+    const f = v => v==null?'–':v;
+    tr.innerHTML=`<td>${d.id}</td><td>${d.class}</td><td>${d.confidence_pct}</td><td>${f(d.lat)}</td><td>${f(d.lon)}</td><td>${d.length_m}×${d.width_m}</td>`;
+    tr.onclick=()=>{ state.sel=d.id; render(); $('view').scrollTo({top:d.bbox_px[1]*state.scale-80, behavior:'smooth'});
+      $('readout').textContent=`#${d.id}: pings ${d.ping_start}–${d.ping_end}, ${d.side}${d.flags?', flags: '+d.flags:''}`; };
+    tb.appendChild(tr);
+  });
+  const hid = state.dets.length - vis.length;
+  $('hidden').textContent = hid>0 ? `${hid} detection(s) hidden below ${$('thr').value}% (downloads respect the threshold).` : '';
+  $('csv').disabled = $('json').disabled = !state.job;
+}
+window.addEventListener('resize', render);
+</script>
+</body>
+</html>

@@ -4,9 +4,11 @@
 
 Discarded fishing gear, especially ghost nets, can stay underwater for a long time, harming marine life and endangering navigation. Finding it by reviewing sonar imagery by hand is slow. This project explores a tool that flags likely debris, estimates where it is, and hands the result to a person to check.
 
-![Side-scan sonar view of a wreck with its acoustic shadow](docs/images/wreck-dual-channel.png)
+![Web app showing detection boxes on a sonar image and a detection report](docs/images/web-app.jpg)
 
-*Example side-scan sonar input (third-party image, not project output; see [credits](docs/images/CREDITS.md)).*
+*The prototype running the classical detector on a third-party sonar screenshot (see [credits](docs/images/CREDITS.md)).*
+
+**Reading this result:** it shows the workflow, not reliable accuracy. The large box around the wreck is labelled "Ghost net", and several boxes fall on screen text, the image edges or the edge of the water column. Sizes assume a 50 m range per side, while the source screenshot shows 130 m, so they are not correct. No start position was given, so latitude and longitude are blank.
 
 ## How it works
 
@@ -53,7 +55,9 @@ Class names come from the model. Shadow scoring from the classical detector is n
 sonar/ingest.py      XTF (pyxtf) and image loading
 sonar/preprocess.py  range correction, dropout mask, normalisation
 sonar/detect.py      ClassicalDetector and YoloDetector
-sonar/geo.py         pixel to latitude/longitude
+sonar/survey.py      Survey data structure
+sonar/pipeline.py    preprocess, detect and report in one call
+sonar/geo.py                 pixel to latitude/longitude
 sonar/report.py      CSV / JSON export
 sonar/synth.py       synthetic survey line for testing
 server/main.py       FastAPI: /api/analyze, /api/report/{job}.csv|json
