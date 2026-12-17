@@ -1,6 +1,6 @@
 # Sixth Sense: marine debris detection with side-scan sonar
 
-**P110 · Rapid Prototyping for Engineering · Early prototype**
+**Problem statement 110**
 
 Discarded fishing gear, especially ghost nets, can stay underwater for a long time, harming marine life and endangering navigation. Finding it by reviewing sonar imagery by hand is slow. This project explores a tool that flags likely debris, estimates where it is, and hands the result to a person to check.
 
