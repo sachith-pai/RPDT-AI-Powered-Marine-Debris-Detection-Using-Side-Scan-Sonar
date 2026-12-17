@@ -6,7 +6,7 @@ Discarded fishing gear, especially ghost nets, can stay underwater for a long ti
 
 ![Web app showing detection boxes on a sonar image and a detection report](docs/images/web-app.jpg)
 
-*The prototype running the classical detector on a third-party sonar screenshot (see [credits](docs/images/CREDITS.md)).*
+
 
 **Reading this result:** it shows the workflow, not reliable accuracy. The large box around the wreck is labelled "Ghost net", and several boxes fall on screen text, the image edges or the edge of the water column. Sizes assume a 50 m range per side, while the source screenshot shows 130 m, so they are not correct. No start position was given, so latitude and longitude are blank.
 
